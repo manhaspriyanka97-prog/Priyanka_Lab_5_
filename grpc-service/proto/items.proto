@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package dsa.items;
+
+message Item {
+  int32 id = 1;
+  string name = 2;
+  string status = 3;
+  string category = 4;
+}
+
+message ItemIdRequest {
+  int32 id = 1;
+}
+
+message ListItemsRequest {}
+
+message CreateItemRequest {
+  string name = 1;
+  string status = 2;
+  string category = 3;
+}
+
+message AddItemsResult {
+  int32 created_count = 1;
+  int32 total_count = 2;
+}
+
+message ChatMessage {
+  string sender = 1;
+  string text = 2;
+  int32 sequence = 3;
+}
+
+service ItemService {
+
+  rpc GetItemById(ItemIdRequest)
+      returns (Item);
+
+  rpc ListItems(ListItemsRequest)
+      returns (stream Item);
+
+  rpc AddItems(stream CreateItemRequest)
+      returns (AddItemsResult);
+
+  rpc ChatAboutItems(stream ChatMessage)
+      returns (stream ChatMessage);
+}

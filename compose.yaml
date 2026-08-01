@@ -1,0 +1,107 @@
+services:
+
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+
+  grpc-service:
+    build: ./grpc-service
+    container_name: grpc-service
+    ports:
+      - "50052:50051"
+      - "9103:9103"
+    volumes:
+      - ./security/certs:/certs:ro
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017
+      - METRICS_PORT=9103
+      - CA_CERT=/certs/ca.crt
+      - GRPC_SERVER_CERT=/certs/grpc-service.crt
+      - GRPC_SERVER_KEY=/certs/grpc-service.key
+    depends_on:
+      - mongodb
+
+  rest-service:
+    build: ./rest-service
+    container_name: rest-service
+    ports:
+      - "8085:5000"
+    volumes:
+      - ./security/certs:/certs:ro
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017
+      - JWKS_URL=http://keycloak:8080/realms/dsa-lab/protocol/openid-connect/certs
+      - JWT_ISSUER=http://localhost:8088/realms/dsa-lab
+      - JWT_AUDIENCE=rest-api
+      - CA_CERT=/certs/ca.crt
+      - REST_CLIENT_CERT=/certs/rest-client.crt
+      - REST_CLIENT_KEY=/certs/rest-client.key
+      - GRPC_TARGET=grpc-service:50051
+    depends_on:
+      - mongodb
+      - grpc-service
+      - keycloak
+
+  gateway:
+    image: traefik:v3.6.14
+    container_name: gateway
+    command:
+      - "--entryPoints.websecure.address=:443"
+      - "--providers.file.filename=/etc/traefik/dynamic.yaml"
+      - "--accesslog=true"
+      - "--log.level=INFO"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+    ports:
+      - "8443:443"
+      - "8090:8080"
+    volumes:
+      - ./security/traefik/dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+      - ./security/certs:/certs:ro
+    depends_on:
+      - rest-service
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6.1
+    container_name: keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./security/keycloak/realm-export.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "8088:8080"
+
+  prometheus:
+    image: prom/prometheus:v3.11.2
+    container_name: prometheus
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    depends_on:
+      - rest-service
+      - grpc-service
+
+  grafana:
+    image: grafana/grafana-oss:13.0.1
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: dsa
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  grafana-data:
